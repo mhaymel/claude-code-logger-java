@@ -1,0 +1,232 @@
+<title>Session cost over time</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-1: #fcfcfb;
+    --page: #f9f9f7;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --series-1: #2a78d6;
+    --series-1-soft: rgba(42,120,214,0.12);
+    --border: rgba(11,11,11,0.10);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1: #1a1a19;
+      --page: #0d0d0d;
+      --text-primary: #ffffff;
+      --text-secondary: #c3c2b7;
+      --muted: #898781;
+      --grid: #2c2c2a;
+      --axis: #383835;
+      --series-1: #3987e5;
+      --series-1-soft: rgba(57,135,229,0.16);
+      --border: rgba(255,255,255,0.10);
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --page: #0d0d0d;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --muted: #898781;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --series-1: #3987e5;
+    --series-1-soft: rgba(57,135,229,0.16);
+    --border: rgba(255,255,255,0.10);
+  }
+
+  .viz-root {
+    margin: 0;
+    background: var(--page);
+    color: var(--text-primary);
+    padding: 28px clamp(16px, 4vw, 48px);
+    min-height: 100vh;
+    box-sizing: border-box;
+  }
+  .card {
+    max-width: 860px;
+    margin: 0 auto;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px clamp(16px, 3vw, 28px) 20px;
+  }
+  h1 { font-size: 19px; margin: 0 0 2px; font-weight: 650; letter-spacing: -0.01em; }
+  .sub { font-size: 13px; color: var(--text-secondary); margin: 0 0 18px; }
+  .sub code { font-size: 12px; color: var(--muted); }
+  .chart-wrap { position: relative; width: 100%; }
+  svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .grid-line { stroke: var(--grid); stroke-width: 1; }
+  .axis-line { stroke: var(--axis); stroke-width: 1; }
+  .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tick-x { text-anchor: middle; }
+  .tick-y { text-anchor: end; }
+  .area { fill: var(--series-1-soft); }
+  .line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .dot { fill: var(--surface-1); stroke: var(--series-1); stroke-width: 2; }
+  .end-label { fill: var(--text-primary); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .crosshair { stroke: var(--axis); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0; }
+  .hover-dot { fill: var(--series-1); stroke: var(--surface-1); stroke-width: 2; opacity: 0; }
+  .hit { fill: transparent; }
+  .tooltip {
+    position: absolute; pointer-events: none; opacity: 0;
+    transform: translate(-50%, -120%);
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 7px 10px; font-size: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.16); white-space: nowrap;
+    transition: opacity .08s;
+  }
+  .tooltip .tt-t { color: var(--text-secondary); }
+  .tooltip .tt-v { color: var(--text-primary); font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tooltip .tt-d { color: var(--muted); font-size: 11px; }
+  details { margin: 18px auto 0; max-width: 860px; }
+  summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); }
+  table { border-collapse: collapse; margin-top: 10px; font-size: 13px; width: 100%; }
+  th, td { text-align: right; padding: 5px 12px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 600; }
+  td { color: var(--text-primary); }
+</style>
+
+<div class="viz-root">
+  <div class="card">
+    <h1>Session cost over time</h1>
+    <p class="sub">Cumulative Claude Code API cost across 8 engine turns &nbsp;·&nbsp; <code>debug.log.claude.exe.log</code>, 2026-07-16</p>
+    <div class="chart-wrap">
+      <svg id="chart" viewBox="0 0 720 360" role="img" aria-label="Line chart of cumulative session cost over elapsed time, rising to about five dollars."></svg>
+      <div class="tooltip" id="tt"></div>
+    </div>
+  </div>
+
+  <details>
+    <summary>Data table</summary>
+    <table>
+      <thead><tr><th>Turn</th><th>Clock</th><th>Elapsed (min)</th><th>Cumulative cost</th><th>Δ this turn</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </details>
+</div>
+
+<script>
+  // Extracted from the [engine] turn N end lines.
+  const DATA = [
+    { turn: 1, clock: "09:29", min: 0.0,  cost: 0.6173 },
+    { turn: 2, clock: "09:31", min: 2.18, cost: 1.0154 },
+    { turn: 3, clock: "09:36", min: 7.30, cost: 2.2688 },
+    { turn: 4, clock: "10:02", min: 32.57, cost: 2.5127 },
+    { turn: 5, clock: "10:07", min: 37.80, cost: 3.3489 },
+    { turn: 6, clock: "10:11", min: 41.67, cost: 3.5389 },
+    { turn: 7, clock: "10:13", min: 43.98, cost: 4.0016 },
+    { turn: 8, clock: "10:17", min: 47.50, cost: 5.0095 },
+  ];
+
+  const W = 720, H = 360;
+  const M = { top: 24, right: 56, bottom: 40, left: 52 };
+  const iw = W - M.left - M.right;
+  const ih = H - M.top - M.bottom;
+
+  const xMax = 50;           // minutes, rounded up past 47.5
+  const yMax = 5.5;          // dollars, headroom above $5.01
+  const xTicks = [0, 10, 20, 30, 40, 50];
+  const yTicks = [0, 1, 2, 3, 4, 5];
+
+  const px = m => M.left + (m / xMax) * iw;
+  const py = c => M.top + ih - (c / yMax) * ih;
+
+  const svg = document.getElementById("chart");
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+
+  // gridlines + y ticks
+  for (const t of yTicks) {
+    const y = py(t);
+    svg.appendChild(el("line", { class: "grid-line", x1: M.left, y1: y, x2: M.left + iw, y2: y }));
+    const lbl = el("text", { class: "tick tick-y", x: M.left - 10, y: y + 4 });
+    lbl.textContent = "$" + t;
+    svg.appendChild(lbl);
+  }
+  // x axis baseline + x ticks
+  svg.appendChild(el("line", { class: "axis-line", x1: M.left, y1: M.top + ih, x2: M.left + iw, y2: M.top + ih }));
+  for (const t of xTicks) {
+    const x = px(t);
+    const lbl = el("text", { class: "tick tick-x", x: x, y: M.top + ih + 20 });
+    lbl.textContent = t;
+    svg.appendChild(lbl);
+  }
+  const xTitle = el("text", { class: "tick tick-x", x: M.left + iw / 2, y: M.top + ih + 36 });
+  xTitle.textContent = "minutes elapsed";
+  svg.appendChild(xTitle);
+
+  // area + line paths
+  let d = "", area = "";
+  DATA.forEach((p, i) => {
+    const X = px(p.min), Y = py(p.cost);
+    d += (i === 0 ? "M" : "L") + X + " " + Y + " ";
+  });
+  area = d + "L" + px(DATA[DATA.length - 1].min) + " " + py(0) + " L" + px(DATA[0].min) + " " + py(0) + " Z";
+  svg.appendChild(el("path", { class: "area", d: area }));
+  svg.appendChild(el("path", { class: "line", d: d }));
+
+  // dots
+  DATA.forEach(p => svg.appendChild(el("circle", { class: "dot", cx: px(p.min), cy: py(p.cost), r: 4 })));
+
+  // end label ($5.01)
+  const last = DATA[DATA.length - 1];
+  const endLbl = el("text", { class: "end-label", x: px(last.min) + 9, y: py(last.cost) + 4 });
+  endLbl.textContent = "$" + last.cost.toFixed(2);
+  svg.appendChild(endLbl);
+
+  // hover layer
+  const cross = el("line", { class: "crosshair", y1: M.top, y2: M.top + ih });
+  svg.appendChild(cross);
+  const hoverDot = el("circle", { class: "hover-dot", r: 5 });
+  svg.appendChild(hoverDot);
+  const tt = document.getElementById("tt");
+  const wrap = svg.parentElement;
+
+  const hit = el("rect", { class: "hit", x: M.left, y: M.top, width: iw, height: ih });
+  svg.appendChild(hit);
+
+  function nearest(mx) {
+    let best = DATA[0], bd = Infinity;
+    for (const p of DATA) { const dd = Math.abs(px(p.min) - mx); if (dd < bd) { bd = dd; best = p; } }
+    return best;
+  }
+  function move(evt) {
+    const r = svg.getBoundingClientRect();
+    const mx = (evt.clientX - r.left) / r.width * W;
+    const p = nearest(mx);
+    const X = px(p.min), Y = py(p.cost);
+    cross.setAttribute("x1", X); cross.setAttribute("x2", X); cross.style.opacity = 1;
+    hoverDot.setAttribute("cx", X); hoverDot.setAttribute("cy", Y); hoverDot.style.opacity = 1;
+    const idx = DATA.indexOf(p);
+    const delta = idx === 0 ? p.cost : p.cost - DATA[idx - 1].cost;
+    tt.innerHTML = '<div class="tt-v">$' + p.cost.toFixed(4) + '</div>' +
+                   '<div class="tt-t">turn ' + p.turn + ' &middot; ' + p.clock + '</div>' +
+                   '<div class="tt-d">+$' + delta.toFixed(4) + ' this turn</div>';
+    tt.style.left = (X / W * r.width) + "px";
+    tt.style.top = (Y / H * r.height) + "px";
+    tt.style.opacity = 1;
+  }
+  function leave() { cross.style.opacity = 0; hoverDot.style.opacity = 0; tt.style.opacity = 0; }
+  hit.addEventListener("mousemove", move);
+  hit.addEventListener("mouseleave", leave);
+
+  // table
+  const tb = document.getElementById("tbody");
+  DATA.forEach((p, i) => {
+    const delta = i === 0 ? p.cost : p.cost - DATA[i - 1].cost;
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td>" + p.turn + "</td><td>" + p.clock + "</td><td>" + p.min.toFixed(1) +
+                   "</td><td>$" + p.cost.toFixed(4) + "</td><td>+$" + delta.toFixed(4) + "</td>";
+    tb.appendChild(tr);
+  });
+</script>
